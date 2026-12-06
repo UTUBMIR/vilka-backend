@@ -21,13 +21,13 @@ public static class AuthCookies {
             HttpOnly = true,
             Secure = secure,
             SameSite = SameSiteMode.Strict,
-            Path = "/auth",
+            Path = "/api/auth",
             Expires = DateTimeOffset.UtcNow.AddDays(options.RefreshExpiresDays)
         });
     }
 
     public static void Clear(HttpContext context) {
         context.Response.Cookies.Delete(Access, new CookieOptions { Path = "/" });
-        context.Response.Cookies.Delete(Refresh, new CookieOptions { Path = "/auth" });
+        context.Response.Cookies.Delete(Refresh, new CookieOptions { Path = "/api/auth" });
     }
 }

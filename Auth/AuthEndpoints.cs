@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -15,18 +16,25 @@ public static class AuthEndpoints {
     private static readonly TimeSpan RefreshReuseGrace = TimeSpan.FromSeconds(30);
 
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder app, JwtOptions options) {
-        var auth = app.MapGroup("/auth");
+        var auth = app.MapGroup("/api/auth");
 
         auth.MapPost("/register", RegisterAsync).RequireRateLimiting(RateLimitPolicy);
-        auth.MapPost("/login", LoginAsync).RequireRateLimiting(RateLimitPolicy);
-        auth.MapPost("/refresh", RefreshAsync);
+        auth.MapPost("/login", LoginAsync)
+            .RequireRateLimiting(RateLimitPolicy)
+            .Produces(StatusCodes.Status401Unauthorized);
+
+        auth.MapPost("/refresh", RefreshAsync)
+            .Produces(StatusCodes.Status401Unauthorized);
+
         auth.MapPost("/logout", LogoutAsync);
-        auth.MapGet("/me", MeAsync).RequireAuthorization();
+        auth.MapGet("/me", MeAsync)
+            .RequireAuthorization()
+            .Produces(StatusCodes.Status401Unauthorized);
 
         return app;
     }
 
-    private static async Task<IResult> RegisterAsync(
+    private static async Task<Results<Ok<RegisterResponse>, ValidationProblem>> RegisterAsync(
         RegisterRequest request,
         UserManager<AppUser> users) {
 
@@ -39,7 +47,7 @@ public static class AuthEndpoints {
         try {
             var result = await users.CreateAsync(user, request.Password);
             if (!result.Succeeded) {
-                return Results.ValidationProblem(
+                return TypedResults.ValidationProblem(
                     result.Errors
                         .GroupBy(e => e.Code)
                         .ToDictionary(g => g.Key, g => g.Select(e => e.Description).ToArray()));
@@ -47,15 +55,15 @@ public static class AuthEndpoints {
         }
         catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation }) {
             // Two registrations with the same email raced past the Identity check
-            return Results.ValidationProblem(new Dictionary<string, string[]> {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> {
                 ["Email"] = ["Email is already registered."]
             });
         }
 
-        return Results.Ok(new RegisterResponse(user.Id, user.Email));
+        return TypedResults.Ok(new RegisterResponse(user.Id, user.Email));
     }
 
-    private static async Task<IResult> LoginAsync(
+    private static async Task<Results<Ok<SessionResponse>, UnauthorizedHttpResult>> LoginAsync(
         LoginRequest request,
         HttpContext context,
         UserManager<AppUser> users,
@@ -64,18 +72,18 @@ public static class AuthEndpoints {
 
         var user = await users.FindByEmailAsync(request.Email);
         if (user is null) {
-            return Results.Unauthorized();
+            return TypedResults.Unauthorized();
         }
 
         // Same 401 for locked-out and wrong-password so the response doesn't leak
         // whether the account exists
         if (await users.IsLockedOutAsync(user)) {
-            return Results.Unauthorized();
+            return TypedResults.Unauthorized();
         }
 
         if (!await users.CheckPasswordAsync(user, request.Password)) {
             await users.AccessFailedAsync(user);
-            return Results.Unauthorized();
+            return TypedResults.Unauthorized();
         }
 
         await users.ResetAccessFailedCountAsync(user);
@@ -84,20 +92,20 @@ public static class AuthEndpoints {
         return await WriteSessionAsync(context, user, rawRefresh, users, tokens, options);
     }
 
-    private static async Task<IResult> RefreshAsync(
+    private static async Task<Results<Ok<SessionResponse>, UnauthorizedHttpResult>> RefreshAsync(
         HttpContext context,
         UserManager<AppUser> users,
         TokenService tokens,
         JwtOptions options) {
 
         if (!context.Request.Cookies.TryGetValue(AuthCookies.Refresh, out var raw) || string.IsNullOrEmpty(raw)) {
-            return Results.Unauthorized();
+            return TypedResults.Unauthorized();
         }
 
         var token = await tokens.FindRefreshTokenAsync(raw, context.RequestAborted);
         if (token is null) {
             AuthCookies.Clear(context);
-            return Results.Unauthorized();
+            return TypedResults.Unauthorized();
         }
 
         // A revoked token coming back means it was rotated already. Right after a
@@ -105,29 +113,29 @@ public static class AuthEndpoints {
         // the cookies alone, later replays are treated as a stolen token
         if (token.RevokedAt is not null) {
             if (DateTime.UtcNow - token.RevokedAt.Value <= RefreshReuseGrace) {
-                return Results.Unauthorized();
+                return TypedResults.Unauthorized();
             }
 
             await tokens.RevokeAllForUserAsync(token.UserId, context.RequestAborted);
             AuthCookies.Clear(context);
-            return Results.Unauthorized();
+            return TypedResults.Unauthorized();
         }
 
         if (token.ExpiresAt <= DateTime.UtcNow) {
             AuthCookies.Clear(context);
-            return Results.Unauthorized();
+            return TypedResults.Unauthorized();
         }
 
         var rotated = await tokens.RotateAsync(token, context.RequestAborted);
         if (rotated is null) {
             // Lost the race to another request that rotated this token first
-            return Results.Unauthorized();
+            return TypedResults.Unauthorized();
         }
 
         return await WriteSessionAsync(context, token.User, rotated.Value.Raw, users, tokens, options);
     }
 
-    private static async Task<IResult> LogoutAsync(HttpContext context, TokenService tokens) {
+    private static async Task<NoContent> LogoutAsync(HttpContext context, TokenService tokens) {
         if (context.Request.Cookies.TryGetValue(AuthCookies.Refresh, out var raw) && !string.IsNullOrEmpty(raw)) {
             var token = await tokens.FindRefreshTokenAsync(raw, context.RequestAborted);
             if (token is not null) {
@@ -136,17 +144,17 @@ public static class AuthEndpoints {
         }
 
         AuthCookies.Clear(context);
-        return Results.NoContent();
+        return TypedResults.NoContent();
     }
 
-    private static async Task<IResult> MeAsync(ClaimsPrincipal principal, UserManager<AppUser> users) {
+    private static async Task<Results<Ok<UserResponse>, UnauthorizedHttpResult>> MeAsync(ClaimsPrincipal principal, UserManager<AppUser> users) {
         var user = await users.GetUserAsync(principal);
         return user is null
-            ? Results.Unauthorized()
-            : Results.Ok(new UserResponse(user.Id, user.Email, user.FullName));
+            ? TypedResults.Unauthorized()
+            : TypedResults.Ok(new UserResponse(user.Id, user.Email, user.FullName));
     }
 
-    private static async Task<IResult> WriteSessionAsync(
+    private static async Task<Ok<SessionResponse>> WriteSessionAsync(
         HttpContext context,
         AppUser user,
         string rawRefresh,
@@ -159,7 +167,7 @@ public static class AuthEndpoints {
 
         AuthCookies.Write(context, new TokenPair(accessToken, rawRefresh), options);
 
-        return Results.Ok(new SessionResponse(user.Id, user.Email, options.ExpiresInSeconds));
+        return TypedResults.Ok(new SessionResponse(user.Id, user.Email, options.ExpiresInSeconds));
     }
 }
 

@@ -1,5 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -10,13 +12,21 @@ using Scalar.AspNetCore;
 using Vilka.Auth;
 using Vilka.Data;
 using Vilka.Entities;
+using Vilka.Errors;
+using Vilka.Products;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.ConfigureHttpJsonOptions(options => {
+    options.SerializerOptions.Converters.Add(
+        new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower));
+});
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("PostgreSQL")));
 
 builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<BadRequestExceptionHandler>();
 
 if (builder.Environment.IsDevelopment()) {
     builder.Services.AddOpenApi();
@@ -108,5 +118,6 @@ app.UseAuthorization();
 app.UseRateLimiter();
 
 app.MapAuthEndpoints(jwtOptions);
+app.MapProductEndpoints();
 
 app.Run();
