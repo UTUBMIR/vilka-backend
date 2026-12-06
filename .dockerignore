@@ -1,0 +1,15 @@
+# Build context exclusions for the Vercel container image
+bin/
+obj/
+.git/
+.gitignore
+.github/
+.vs/
+.vscode/
+*.user
+Properties/launchSettings.json
+Dockerfile
+.dockerignore
+README.md
+Vilka.http
+.grip/
