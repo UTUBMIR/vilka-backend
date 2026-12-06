@@ -28,7 +28,8 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<BadRequestExceptionHandler>();
 
-if (builder.Environment.IsDevelopment()) {
+var enableApiDocs = builder.Configuration.GetValue<bool>("EnableApiDocs");
+if (enableApiDocs) {
     builder.Services.AddOpenApi();
 }
 
@@ -109,7 +110,7 @@ using (var scope = app.Services.CreateScope()) {
 
 app.UseExceptionHandler();
 
-if (app.Environment.IsDevelopment()) {
+if (enableApiDocs) {
     app.MapOpenApi();
     app.MapScalarApiReference();
 }
