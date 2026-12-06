@@ -92,7 +92,7 @@ public static class ProductEndpoints {
         }
 
         if (maxPrice is not null) {
-            query = query.Where(p => p.Price <= minPrice);
+            query = query.Where(p => p.Price <= maxPrice);
         }
 
         if (search is not null) {
