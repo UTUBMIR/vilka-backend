@@ -133,6 +133,8 @@ app.UseRateLimiter();
 
 app.MapAuthEndpoints(jwtOptions);
 app.MapProductEndpoints();
+app.MapBrandEndpoints();
+app.MapCategoryEndpoints();
 app.MapCartEndpoints();
 app.MapOrderEndpoints();
 

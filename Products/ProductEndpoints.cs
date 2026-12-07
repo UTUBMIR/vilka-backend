@@ -40,6 +40,7 @@ public static class ProductEndpoints {
                 p.Slug,
                 p.Name,
                 BrandName = p.Brand.Name,
+                BrandSlug = p.Brand.Slug,
                 p.Description,
                 p.Price,
                 p.OldPrice,
@@ -60,6 +61,7 @@ public static class ProductEndpoints {
             data.Name,
             data.Description,
             data.BrandName,
+            data.BrandSlug,
             data.Price,
             data.OldPrice,
             data.StockQuantity,
@@ -79,7 +81,9 @@ public static class ProductEndpoints {
         price_desc,
         rating
     }
-    private static async Task<Ok<List<ProductResponse>>> SearchProductsAsync(
+    private const int MaxPageLimit = 100;
+
+    private static async Task<Ok<ProductPageResponse>> SearchProductsAsync(
             AppDbContext db,
             [FromQuery] string? category,
             [FromQuery, Description("Brand slugs separated by commas")] string? brands,
@@ -90,16 +94,25 @@ public static class ProductEndpoints {
             [FromQuery] int page = 1,
             [FromQuery] int limit = 6) {
 
+        page = Math.Max(page, 1);
+        limit = Math.Clamp(limit, 1, MaxPageLimit);
+
         IQueryable<Product> query = db.Products.AsNoTracking();
-        if (category is not null) {
-            query = query.Where(p => p.Category.Slug == category ||
-                                     p.Category.ParentCategory!.Slug == category ||
-                                     p.Category.ParentCategory!.ParentCategory!.Slug == category); // NOTE: Max search depth: 3
+
+        if (!string.IsNullOrWhiteSpace(category)) {
+            var categoryIds = await FindCategoryIdsAsync(db, category.Trim());
+            if (categoryIds.Count == 0) {
+                return TypedResults.Ok(new ProductPageResponse([], page, limit, 0, 0));
+            }
+
+            query = query.Where(p => categoryIds.Contains(p.CategoryId));
         }
 
-        if (brands is not null && !string.IsNullOrWhiteSpace(brands)) {
+        if (!string.IsNullOrWhiteSpace(brands)) {
             string[] brandList = brands.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            query = query.Where(p => brandList.Contains(p.Brand.Slug));
+            if (brandList.Length > 0) {
+                query = query.Where(p => brandList.Contains(p.Brand.Slug));
+            }
         }
 
         if (minPrice is not null) {
@@ -110,27 +123,32 @@ public static class ProductEndpoints {
             query = query.Where(p => p.Price <= maxPrice);
         }
 
-        if (search is not null) {
-            query = query.Where(p => p.Name.Contains(search));
+        if (!string.IsNullOrWhiteSpace(search)) {
+            var pattern = $"%{EscapeLike(search.Trim())}%";
+            query = query.Where(p => EF.Functions.ILike(p.Name, pattern, "\\"));
         }
 
+        var total = await query.CountAsync();
+
         query = sort switch {
-            null or SortOrder.@default or SortOrder.rating => query.OrderBy(p => p.AverageRating),
-            SortOrder.price_asc => query.OrderBy(p => p.Price),
-            SortOrder.price_desc => query.OrderByDescending(p => p.Price),
+            null or SortOrder.@default => query.OrderByDescending(p => p.Id), // newest first
+            SortOrder.rating => query.OrderByDescending(p => p.AverageRating).ThenByDescending(p => p.Id),
+            SortOrder.price_asc => query.OrderBy(p => p.Price).ThenByDescending(p => p.Id),
+            SortOrder.price_desc => query.OrderByDescending(p => p.Price).ThenByDescending(p => p.Id),
             _ => throw new UnreachableException($"Out of bounds enum value: {sort}")
         };
 
-        query = query
-            .Skip((page - 1) * limit)
-            .Take(limit);
+        var skip = (int)Math.Min((long)(page - 1) * limit, int.MaxValue);
 
         var data = await query
+            .Skip(skip)
+            .Take(limit)
             .Select(p => new {
                 p.Id,
                 p.Slug,
                 p.Name,
                 BrandName = p.Brand.Name,
+                BrandSlug = p.Brand.Slug,
                 p.Description,
                 p.Price,
                 p.OldPrice,
@@ -143,13 +161,14 @@ public static class ProductEndpoints {
             })
             .ToListAsync();
 
-        var response = data
+        var items = data
             .Select(p => new ProductResponse(
                 p.Id,
                 p.Slug,
                 p.Name,
                 p.Description,
                 p.BrandName,
+                p.BrandSlug,
                 p.Price,
                 p.OldPrice,
                 p.StockQuantity,
@@ -160,8 +179,37 @@ public static class ProductEndpoints {
                 p.Specs.ToDictionary(s => s.Key, s => s.Value)))
             .ToList();
 
-        return TypedResults.Ok(response);
+        return TypedResults.Ok(new ProductPageResponse(
+            items,
+            page,
+            limit,
+            total,
+            (int)Math.Ceiling(total / (double)limit)));
     }
+
+    // Walks the category tree in memory so any depth matches
+    private static async Task<List<int>> FindCategoryIdsAsync(AppDbContext db, string slug) {
+        var categories = await db.Categories
+            .AsNoTracking()
+            .Select(c => new { c.Id, c.Slug, c.ParentCategoryId })
+            .ToListAsync();
+
+        var ids = new HashSet<int>(categories.Where(c => c.Slug == slug).Select(c => c.Id));
+        var queue = new Queue<int>(ids);
+
+        while (queue.Count > 0) {
+            var parentId = queue.Dequeue();
+            foreach (var child in categories.Where(c => c.ParentCategoryId == parentId)) {
+                if (ids.Add(child.Id)) queue.Enqueue(child.Id);
+            }
+        }
+
+        return [.. ids];
+    }
+
+    // ILIKE treats % and _ as wildcards, so user input has to be escaped
+    private static string EscapeLike(string value) =>
+        value.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
 
     private static async Task<Ok<List<ProductResponse>>> GetMineAsync(ClaimsPrincipal principal, AppDbContext db) {
         var sellerId = principal.GetUserId();
@@ -175,6 +223,7 @@ public static class ProductEndpoints {
                 p.Slug,
                 p.Name,
                 BrandName = p.Brand.Name,
+                BrandSlug = p.Brand.Slug,
                 p.Description,
                 p.Price,
                 p.OldPrice,
@@ -194,6 +243,7 @@ public static class ProductEndpoints {
                 p.Name,
                 p.Description,
                 p.BrandName,
+                p.BrandSlug,
                 p.Price,
                 p.OldPrice,
                 p.StockQuantity,
@@ -426,6 +476,7 @@ public static class ProductEndpoints {
         product.Name,
         product.Description,
         product.Brand.Name,
+        product.Brand.Slug,
         product.Price,
         product.OldPrice,
         product.StockQuantity,
@@ -453,12 +504,20 @@ public record ProductRequest(
 
 public record UploadedImageResponse(string Url);
 
+public record ProductPageResponse(
+    List<ProductResponse> Items,
+    int Page,
+    int Limit,
+    int Total,
+    int TotalPages);
+
 public record ProductResponse(
     int Id,
     string Slug,
     string Name,
     string? Description,
     string Brand,
+    string BrandSlug,
 
     decimal Price,
     decimal? OldPrice,
