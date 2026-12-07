@@ -19,6 +19,7 @@ using Vilka.Orders;
 using Vilka.Payments;
 using Vilka.Products;
 using Vilka.Reviews;
+using Vilka.Storage;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -105,6 +106,12 @@ builder.Services.AddRateLimiter(options => {
 });
 
 builder.Services.AddScoped<TokenService>();
+
+builder.Services.AddScoped<IFileStorage, LocalFileStorage>();
+builder.Services.AddScoped<ProductHandler>();
+builder.Services.AddScoped<CartHandler>();
+builder.Services.AddScoped<OrderHandler>();
+builder.Services.AddScoped<ReviewHandler>();
 
 // TODO: Replace DummyPaymentProvider with a real payment provider implementation
 builder.Services.AddScoped<IPaymentProvider, DummyPaymentProvider>();
