@@ -1,9 +1,12 @@
 using System.ComponentModel.DataAnnotations;
+using System.Net;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Npgsql;
+using Vilka.Email;
 using Vilka.Entities;
 
 namespace Vilka.Auth;
@@ -26,6 +29,14 @@ public static class AuthEndpoints {
         auth.MapPost("/refresh", RefreshAsync)
             .Produces(StatusCodes.Status401Unauthorized);
 
+        auth.MapPost("/confirm-email", ConfirmEmailAsync);
+        auth.MapPost("/resend-confirmation", ResendConfirmationAsync)
+            .RequireRateLimiting(RateLimitPolicy);
+        auth.MapPost("/forgot-password", ForgotPasswordAsync)
+            .RequireRateLimiting(RateLimitPolicy);
+        auth.MapPost("/reset-password", ResetPasswordAsync)
+            .RequireRateLimiting(RateLimitPolicy);
+
         auth.MapPost("/logout", LogoutAsync);
         auth.MapGet("/me", MeAsync)
             .RequireAuthorization()
@@ -36,7 +47,9 @@ public static class AuthEndpoints {
 
     private static async Task<Results<Ok<RegisterResponse>, ValidationProblem>> RegisterAsync(
         RegisterRequest request,
-        UserManager<AppUser> users) {
+        UserManager<AppUser> users,
+        IEmailService email,
+        IOptions<EmailOptions> emailOptions) {
 
         var user = new AppUser {
             UserName = request.Email,
@@ -59,6 +72,8 @@ public static class AuthEndpoints {
                 ["Email"] = ["Email is already registered."]
             });
         }
+
+        await SendConfirmationEmailAsync(user, users, email, emailOptions.Value);
 
         return TypedResults.Ok(new RegisterResponse(user.Id, user.Email));
     }
@@ -147,6 +162,107 @@ public static class AuthEndpoints {
         return TypedResults.NoContent();
     }
 
+    private static async Task<Results<NoContent, ValidationProblem>> ConfirmEmailAsync(
+        ConfirmEmailRequest request,
+        UserManager<AppUser> users) {
+
+        var user = await users.FindByIdAsync(request.UserId.ToString());
+        if (user is null) {
+            return InvalidToken();
+        }
+
+        var result = await users.ConfirmEmailAsync(user, request.Token);
+        if (!result.Succeeded) {
+            return InvalidToken();
+        }
+
+        return TypedResults.NoContent();
+    }
+
+    private static async Task<NoContent> ResendConfirmationAsync(
+        ResendConfirmationRequest request,
+        UserManager<AppUser> users,
+        IEmailService email,
+        IOptions<EmailOptions> emailOptions) {
+
+        var user = await users.FindByEmailAsync(request.Email);
+        if (user is not null && !await users.IsEmailConfirmedAsync(user)) {
+            await SendConfirmationEmailAsync(user, users, email, emailOptions.Value);
+        }
+
+        // Same response whether or not the address exists
+        return TypedResults.NoContent();
+    }
+
+    private static async Task<NoContent> ForgotPasswordAsync(
+        ForgotPasswordRequest request,
+        UserManager<AppUser> users,
+        IEmailService email,
+        IOptions<EmailOptions> emailOptions) {
+
+        var user = await users.FindByEmailAsync(request.Email);
+        if (user is not null && user.Email is not null) {
+            var token = await users.GeneratePasswordResetTokenAsync(user);
+            var link = BuildLink(emailOptions.Value, "reset-password", user.Id, token);
+
+            await email.SendAsync(new EmailMessage(
+                user.Email,
+                "Reset your password",
+                $"<p>Hello {WebUtility.HtmlEncode(user.FullName)},</p>" +
+                $"<p><a href=\"{link}\">Set a new password</a>. The link expires soon, so use it now.</p>" +
+                "<p>If you didn't ask for a reset, ignore this email.</p>"));
+        }
+
+        // Same response whether or not the address exists
+        return TypedResults.NoContent();
+    }
+
+    private static async Task<Results<NoContent, ValidationProblem>> ResetPasswordAsync(
+        ResetPasswordRequest request,
+        UserManager<AppUser> users) {
+
+        var user = await users.FindByEmailAsync(request.Email);
+        if (user is null) {
+            return InvalidToken();
+        }
+
+        var result = await users.ResetPasswordAsync(user, request.Token, request.NewPassword);
+        if (!result.Succeeded) {
+            return TypedResults.ValidationProblem(
+                result.Errors
+                    .GroupBy(e => e.Code)
+                    .ToDictionary(g => g.Key, g => g.Select(e => e.Description).ToArray()));
+        }
+
+        return TypedResults.NoContent();
+    }
+
+    private static async Task SendConfirmationEmailAsync(
+        AppUser user,
+        UserManager<AppUser> users,
+        IEmailService email,
+        EmailOptions options) {
+
+        if (user.Email is null) return;
+
+        var token = await users.GenerateEmailConfirmationTokenAsync(user);
+        var link = BuildLink(options, "confirm-email", user.Id, token);
+
+        await email.SendAsync(new EmailMessage(
+            user.Email,
+            "Confirm your email",
+            $"<p>Hello {WebUtility.HtmlEncode(user.FullName)},</p>" +
+            $"<p>Please <a href=\"{link}\">confirm your email</a> to finish setting up your account.</p>"));
+    }
+
+    private static string BuildLink(EmailOptions options, string path, Guid userId, string token) =>
+        $"{options.FrontendUrl.TrimEnd('/')}/{path}?userId={userId}&token={Uri.EscapeDataString(token)}";
+
+    private static ValidationProblem InvalidToken() =>
+        TypedResults.ValidationProblem(new Dictionary<string, string[]> {
+            ["Token"] = ["The token is invalid or has expired."]
+        });
+
     private static async Task<Results<Ok<UserResponse>, UnauthorizedHttpResult>> MeAsync(ClaimsPrincipal principal, UserManager<AppUser> users) {
         var user = await users.GetUserAsync(principal);
         return user is null
@@ -185,3 +301,18 @@ public record RegisterResponse(Guid Id, string? Email);
 public record SessionResponse(Guid Id, string? Email, int ExpiresIn);
 
 public record UserResponse(Guid Id, string? Email, string FullName);
+
+public record ConfirmEmailRequest(
+    Guid UserId,
+    [Required, StringLength(2048)] string Token);
+
+public record ResendConfirmationRequest(
+    [Required, EmailAddress, StringLength(256)] string Email);
+
+public record ForgotPasswordRequest(
+    [Required, EmailAddress, StringLength(256)] string Email);
+
+public record ResetPasswordRequest(
+    [Required, EmailAddress, StringLength(256)] string Email,
+    [Required, StringLength(2048)] string Token,
+    [Required, StringLength(128, MinimumLength = 8)] string NewPassword);

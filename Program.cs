@@ -12,6 +12,7 @@ using Scalar.AspNetCore;
 using Vilka.Auth;
 using Vilka.Cart;
 using Vilka.Data;
+using Vilka.Email;
 using Vilka.Entities;
 using Vilka.Errors;
 using Vilka.Orders;
@@ -53,7 +54,8 @@ builder.Services
         options.Lockout.AllowedForNewUsers = true;
     })
     .AddRoles<IdentityRole<Guid>>()
-    .AddEntityFrameworkStores<AppDbContext>();
+    .AddEntityFrameworkStores<AppDbContext>()
+    .AddDefaultTokenProviders();
 
 builder.Services.AddValidation();
 
@@ -105,6 +107,12 @@ builder.Services.AddScoped<TokenService>();
 
 // TODO: Replace DummyPaymentProvider with a real payment provider implementation
 builder.Services.AddScoped<IPaymentProvider, DummyPaymentProvider>();
+
+builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection(EmailOptions.SectionName));
+builder.Services.AddHttpClient<IEmailService, ResendEmailService>(client => {
+    client.BaseAddress = new Uri("https://api.resend.com/");
+    client.Timeout = TimeSpan.FromSeconds(10);
+});
 
 var app = builder.Build();
 

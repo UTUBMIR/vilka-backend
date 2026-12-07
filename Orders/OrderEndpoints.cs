@@ -1,8 +1,10 @@
+using System.Net;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using Vilka.Auth;
 using Vilka.Data;
+using Vilka.Email;
 using Vilka.Entities;
 using Vilka.Payments;
 
@@ -122,7 +124,8 @@ public static class OrderEndpoints {
     private static async Task<Results<Ok<OrderResponse>, NotFound>> ConfirmPaymentAsync(
         Guid id,
         ClaimsPrincipal principal,
-        AppDbContext db) {
+        AppDbContext db,
+        IEmailService email) {
 
         var userId = principal.GetUserId();
 
@@ -138,6 +141,22 @@ public static class OrderEndpoints {
             order.Status = OrderStatus.Paid;
             order.PaidAt = DateTime.UtcNow;
             await db.SaveChangesAsync();
+
+            var userEmail = await db.Users
+                .Where(u => u.Id == userId)
+                .Select(u => u.Email)
+                .FirstOrDefaultAsync();
+
+            if (userEmail is not null) {
+                var items = string.Concat(order.Items.Select(i =>
+                    $"<li>{WebUtility.HtmlEncode(i.ProductName)} x {i.Quantity} - {i.UnitPrice * i.Quantity:0.00} {order.Currency}</li>"));
+
+                await email.SendAsync(new EmailMessage(
+                    userEmail,
+                    $"Order {order.Id} paid",
+                    $"<p>Your order has been paid.</p><ul>{items}</ul>" +
+                    $"<p>Total: <b>{order.Total:0.00} {order.Currency}</b></p>"));
+            }
         }
 
         return TypedResults.Ok(ToResponse(order));
