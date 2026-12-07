@@ -22,6 +22,9 @@ public static class ProductEndpoints {
         products.MapGet("/{slug}", GetBySlugAsync);
 
         products.MapPost("/", CreateAsync).RequireAuthorization();
+        products.MapPost("/images", UploadImageAsync)
+            .RequireAuthorization()
+            .DisableAntiforgery(); // cookie auth is SameSite=Strict, no antiforgery token needed
         products.MapPut("/{id:int}", UpdateAsync).RequireAuthorization();
         products.MapDelete("/{id:int}", DeleteAsync).RequireAuthorization();
 
@@ -307,6 +310,34 @@ public static class ProductEndpoints {
             : TypedResults.NoContent();
     }
 
+    private const long MaxImageSize = 5 * 1024 * 1024;
+    private static readonly string[] AllowedImageExtensions = [".jpg", ".jpeg", ".png", ".webp", ".gif"];
+
+    private static async Task<Results<Ok<UploadedImageResponse>, ValidationProblem>> UploadImageAsync(
+        IFormFile file,
+        IWebHostEnvironment environment) {
+
+        if (file.Length is 0 or > MaxImageSize) {
+            return Invalid(nameof(file), "Image must be between 1 byte and 5 MB.");
+        }
+
+        var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
+        if (!AllowedImageExtensions.Contains(extension)) {
+            return Invalid(nameof(file), $"Allowed image types: {string.Join(", ", AllowedImageExtensions)}.");
+        }
+
+        var webRoot = environment.WebRootPath ?? Path.Combine(environment.ContentRootPath, "wwwroot");
+        var directory = Path.Combine(webRoot, "images", "products");
+        Directory.CreateDirectory(directory);
+
+        // Never reuse the client's file name
+        var fileName = $"{Guid.NewGuid():N}{extension}";
+        await using var stream = File.Create(Path.Combine(directory, fileName));
+        await file.CopyToAsync(stream);
+
+        return TypedResults.Ok(new UploadedImageResponse($"/images/products/{fileName}"));
+    }
+
     private static async Task<ValidationProblem?> ValidateAsync(ProductRequest request, AppDbContext db) {
         if (!await db.Categories.AnyAsync(c => c.Id == request.CategoryId)) {
             return Invalid(nameof(request.CategoryId), "Category does not exist.");
@@ -419,6 +450,8 @@ public record ProductRequest(
     [StringLength(100)] string? BrandName,
     [MaxLength(10)] string[]? Images,
     Dictionary<string, string>? Specs);
+
+public record UploadedImageResponse(string Url);
 
 public record ProductResponse(
     int Id,

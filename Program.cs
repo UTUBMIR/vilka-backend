@@ -126,6 +126,7 @@ app.UseForwardedHeaders(new ForwardedHeadersOptions {
 });
 
 app.UseHttpsRedirection();
+app.UseStaticFiles();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
