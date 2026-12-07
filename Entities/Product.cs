@@ -26,6 +26,7 @@ public class Product {
 
     public ICollection<ProductImage> Images { get; set; } = [];
     public ICollection<ProductSpec> Specs { get; set; } = [];
+    public ICollection<Review> Reviews { get; set; } = [];
 }
 
 public class ProductImage {

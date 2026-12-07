@@ -16,6 +16,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<CartItem> CartItems => Set<CartItem>();
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();
+    public DbSet<Review> Reviews => Set<Review>();
 
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) {
@@ -97,6 +98,19 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasOne(i => i.Product).WithMany()
              .HasForeignKey(i => i.ProductId)
              .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<Review>(e => {
+            e.HasIndex(r => new { r.ProductId, r.UserId }).IsUnique();
+            e.Property(r => r.Text).HasMaxLength(2000);
+
+            e.HasOne(r => r.Product).WithMany(p => p.Reviews)
+             .HasForeignKey(r => r.ProductId)
+             .OnDelete(DeleteBehavior.Cascade);
+
+            e.HasOne(r => r.User).WithMany()
+             .HasForeignKey(r => r.UserId)
+             .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

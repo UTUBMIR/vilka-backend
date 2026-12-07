@@ -47,6 +47,7 @@ public static class ProductEndpoints {
                 p.StockQuantity,
                 InStock = p.StockQuantity > 0,
                 p.AverageRating,
+                p.ReviewCount,
                 Images = p.Images.OrderBy(i => i.SortOrder).Select(i => i.Url).ToList(),
                 p.CategoryId,
                 Specs = p.Specs.Select(s => new { s.Key, s.Value }).ToList()
@@ -67,6 +68,7 @@ public static class ProductEndpoints {
             data.StockQuantity,
             data.InStock,
             data.AverageRating,
+            data.ReviewCount,
             data.Images,
             data.CategoryId,
             data.Specs.ToDictionary(s => s.Key, s => s.Value)
@@ -155,6 +157,7 @@ public static class ProductEndpoints {
                 p.StockQuantity,
                 InStock = p.StockQuantity > 0,
                 p.AverageRating,
+                p.ReviewCount,
                 Images = p.Images.OrderBy(i => i.SortOrder).Select(i => i.Url).ToList(),
                 p.CategoryId,
                 Specs = p.Specs.Select(s => new { s.Key, s.Value }).ToList()
@@ -174,6 +177,7 @@ public static class ProductEndpoints {
                 p.StockQuantity,
                 p.InStock,
                 p.AverageRating,
+                p.ReviewCount,
                 p.Images,
                 p.CategoryId,
                 p.Specs.ToDictionary(s => s.Key, s => s.Value)))
@@ -230,6 +234,7 @@ public static class ProductEndpoints {
                 p.StockQuantity,
                 InStock = p.StockQuantity > 0,
                 p.AverageRating,
+                p.ReviewCount,
                 Images = p.Images.OrderBy(i => i.SortOrder).Select(i => i.Url).ToList(),
                 p.CategoryId,
                 Specs = p.Specs.Select(s => new { s.Key, s.Value }).ToList()
@@ -249,6 +254,7 @@ public static class ProductEndpoints {
                 p.StockQuantity,
                 p.InStock,
                 p.AverageRating,
+                p.ReviewCount,
                 p.Images,
                 p.CategoryId,
                 p.Specs.ToDictionary(s => s.Key, s => s.Value)))
@@ -482,6 +488,7 @@ public static class ProductEndpoints {
         product.StockQuantity,
         product.StockQuantity > 0,
         product.AverageRating,
+        product.ReviewCount,
         product.Images.OrderBy(i => i.SortOrder).Select(i => i.Url).ToList(),
         product.CategoryId,
         product.Specs.ToDictionary(s => s.Key, s => s.Value));
@@ -524,6 +531,7 @@ public record ProductResponse(
     int StockQuantity,
     bool InStock,
     decimal Rating,
+    int ReviewCount,
 
     List<string> Images,
     int CategoryId,

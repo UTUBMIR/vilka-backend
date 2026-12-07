@@ -18,6 +18,7 @@ using Vilka.Errors;
 using Vilka.Orders;
 using Vilka.Payments;
 using Vilka.Products;
+using Vilka.Reviews;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -143,6 +144,7 @@ app.MapAuthEndpoints(jwtOptions);
 app.MapProductEndpoints();
 app.MapBrandEndpoints();
 app.MapCategoryEndpoints();
+app.MapReviewEndpoints();
 app.MapCartEndpoints();
 app.MapOrderEndpoints();
 
