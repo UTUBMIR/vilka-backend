@@ -10,9 +10,12 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Scalar.AspNetCore;
 using Vilka.Auth;
+using Vilka.Cart;
 using Vilka.Data;
 using Vilka.Entities;
 using Vilka.Errors;
+using Vilka.Orders;
+using Vilka.Payments;
 using Vilka.Products;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -100,6 +103,9 @@ builder.Services.AddRateLimiter(options => {
 
 builder.Services.AddScoped<TokenService>();
 
+// TODO: Replace DummyPaymentProvider with a real payment provider implementation
+builder.Services.AddScoped<IPaymentProvider, DummyPaymentProvider>();
+
 var app = builder.Build();
 
 using (var scope = app.Services.CreateScope()) {
@@ -126,5 +132,7 @@ app.UseRateLimiter();
 
 app.MapAuthEndpoints(jwtOptions);
 app.MapProductEndpoints();
+app.MapCartEndpoints();
+app.MapOrderEndpoints();
 
 app.Run();

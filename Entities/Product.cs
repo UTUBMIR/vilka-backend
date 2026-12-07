@@ -20,6 +20,10 @@ public class Product {
     public int CategoryId { get; set; }
     public Category Category { get; set; } = null!;
 
+    // Null for the official catalog, set when a marketplace user creates the product
+    public Guid? SellerId { get; set; }
+    public AppUser? Seller { get; set; }
+
     public ICollection<ProductImage> Images { get; set; } = [];
     public ICollection<ProductSpec> Specs { get; set; } = [];
 }

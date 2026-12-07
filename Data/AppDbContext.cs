@@ -13,6 +13,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Brand> Brands => Set<Brand>();
     public DbSet<Category> Categories => Set<Category>();
     public DbSet<Product> Products => Set<Product>();
+    public DbSet<CartItem> CartItems => Set<CartItem>();
+    public DbSet<Order> Orders => Set<Order>();
+    public DbSet<OrderItem> OrderItems => Set<OrderItem>();
 
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) {
@@ -49,6 +52,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasOne(p => p.Brand).WithMany().HasForeignKey(p => p.BrandId);
             e.HasOne(p => p.Category).WithMany(c => c.Products)
              .HasForeignKey(p => p.CategoryId);
+            e.HasOne(p => p.Seller).WithMany().HasForeignKey(p => p.SellerId)
+             .OnDelete(DeleteBehavior.SetNull);
 
             e.HasMany(p => p.Images).WithOne().HasForeignKey(i => i.ProductId)
              .OnDelete(DeleteBehavior.Cascade);
@@ -58,5 +63,40 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
 
         modelBuilder.Entity<ProductSpec>()
          .HasIndex(s => new { s.ProductId, s.Key }).IsUnique();
+
+        modelBuilder.Entity<CartItem>(e => {
+            e.HasIndex(c => new { c.UserId, c.ProductId }).IsUnique();
+
+            e.HasOne(c => c.User).WithMany()
+             .HasForeignKey(c => c.UserId)
+             .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(c => c.Product).WithMany()
+             .HasForeignKey(c => c.ProductId)
+             .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Order>(e => {
+            e.Property(o => o.Total).HasPrecision(18, 2);
+            e.Property(o => o.Currency).HasMaxLength(3);
+            e.Property(o => o.PaymentId).HasMaxLength(200);
+            e.Property(o => o.Status).HasConversion<string>().HasMaxLength(32);
+
+            // Orders are financial records, they outlive the account
+            e.HasOne(o => o.User).WithMany()
+             .HasForeignKey(o => o.UserId)
+             .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasMany(o => o.Items).WithOne(i => i.Order)
+             .HasForeignKey(i => i.OrderId)
+             .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<OrderItem>(e => {
+            e.Property(i => i.UnitPrice).HasPrecision(18, 2);
+
+            e.HasOne(i => i.Product).WithMany()
+             .HasForeignKey(i => i.ProductId)
+             .OnDelete(DeleteBehavior.SetNull);
+        });
     }
 }
