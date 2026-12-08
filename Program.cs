@@ -117,10 +117,18 @@ builder.Services.AddScoped<ReviewHandler>();
 builder.Services.AddScoped<IPaymentProvider, DummyPaymentProvider>();
 
 builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection(EmailOptions.SectionName));
-builder.Services.AddHttpClient<IEmailService, ResendEmailService>(client => {
-    client.BaseAddress = new Uri("https://api.resend.com/");
-    client.Timeout = TimeSpan.FromSeconds(10);
-});
+builder.Services.Configure<SmtpOptions>(builder.Configuration.GetSection(SmtpOptions.SectionName));
+
+var emailProvider = builder.Configuration[$"{EmailOptions.SectionName}:Provider"] ?? "resend";
+if (string.Equals(emailProvider, "smtp", StringComparison.OrdinalIgnoreCase)) {
+    builder.Services.AddScoped<IEmailService, SmtpEmailService>();
+}
+else {
+    builder.Services.AddHttpClient<IEmailService, ResendEmailService>(client => {
+        client.BaseAddress = new Uri("https://api.resend.com/");
+        client.Timeout = TimeSpan.FromSeconds(10);
+    });
+}
 
 var app = builder.Build();
 
