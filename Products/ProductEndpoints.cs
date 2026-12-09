@@ -64,7 +64,7 @@ public static class ProductEndpoints {
         return TypedResults.Ok(response);
     }
 
-    private static async Task<Results<Ok<ProductResponse>, NotFound, ValidationProblem>> CreateAsync(
+    private static async Task<Results<Ok<ProductResponse>, NotFound, ValidationProblem, ProblemHttpResult>> CreateAsync(
         ProductRequest request,
         ClaimsPrincipal principal,
         ProductHandler products) {
@@ -75,7 +75,7 @@ public static class ProductEndpoints {
         return result.ToHttp();
     }
 
-    private static async Task<Results<Ok<ProductResponse>, NotFound, ValidationProblem>> UpdateAsync(
+    private static async Task<Results<Ok<ProductResponse>, NotFound, ValidationProblem, ProblemHttpResult>> UpdateAsync(
         int id,
         ProductRequest request,
         ClaimsPrincipal principal,
@@ -102,7 +102,7 @@ public static class ProductEndpoints {
         return TypedResults.NotFound();
     }
 
-    private static async Task<Results<Ok<UploadedImageResponse>, NotFound, ValidationProblem>> UploadImageAsync(
+    private static async Task<Results<Ok<UploadedImageResponse>, NotFound, ValidationProblem, ProblemHttpResult>> UploadImageAsync(
         IFormFile file,
         ProductHandler products) {
 

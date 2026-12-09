@@ -42,7 +42,7 @@ public static class OrderEndpoints {
             : TypedResults.Ok(order);
     }
 
-    private static async Task<Results<Ok<CheckoutResponse>, NotFound, ValidationProblem>> CheckoutAsync(
+    private static async Task<Results<Ok<CheckoutResponse>, NotFound, ValidationProblem, ProblemHttpResult>> CheckoutAsync(
         ClaimsPrincipal principal,
         OrderHandler orders) {
 
@@ -52,7 +52,7 @@ public static class OrderEndpoints {
         return result.ToHttp();
     }
 
-    private static async Task<Results<Ok<OrderResponse>, NotFound, ValidationProblem>> ConfirmPaymentAsync(
+    private static async Task<Results<Ok<OrderResponse>, NotFound, ValidationProblem, ProblemHttpResult>> ConfirmPaymentAsync(
         Guid id,
         ClaimsPrincipal principal,
         OrderHandler orders) {

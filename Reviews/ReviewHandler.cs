@@ -30,6 +30,16 @@ public class ReviewHandler(AppDbContext db) {
             return HandlerResult<ReviewResponse>.Missing();
         }
 
+        // Only buyers can review: the product must appear in one of the user's paid orders
+        var purchased = await db.OrderItems.AnyAsync(i =>
+            i.ProductId == productId &&
+            i.Order.UserId == userId &&
+            i.Order.Status == OrderStatus.Paid);
+
+        if (!purchased) {
+            return HandlerResult<ReviewResponse>.Denied("You can only review products you have purchased.");
+        }
+
         if (await db.Reviews.AnyAsync(r => r.ProductId == productId && r.UserId == userId)) {
             return HandlerResult<ReviewResponse>.Invalid("review", "You have already reviewed this product.");
         }

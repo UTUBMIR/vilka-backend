@@ -29,7 +29,7 @@ public static class CartEndpoints {
         return TypedResults.Ok(response);
     }
 
-    private static async Task<Results<Ok<CartResponse>, NotFound, ValidationProblem>> AddItemAsync(
+    private static async Task<Results<Ok<CartResponse>, NotFound, ValidationProblem, ProblemHttpResult>> AddItemAsync(
         AddCartItemRequest request,
         ClaimsPrincipal principal,
         CartHandler cart) {
@@ -40,7 +40,7 @@ public static class CartEndpoints {
         return result.ToHttp();
     }
 
-    private static async Task<Results<Ok<CartResponse>, NotFound, ValidationProblem>> UpdateItemAsync(
+    private static async Task<Results<Ok<CartResponse>, NotFound, ValidationProblem, ProblemHttpResult>> UpdateItemAsync(
         int productId,
         UpdateCartItemRequest request,
         ClaimsPrincipal principal,

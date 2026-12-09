@@ -28,7 +28,7 @@ public static class ReviewEndpoints {
             : TypedResults.Ok(response);
     }
 
-    private static async Task<Results<Ok<ReviewResponse>, NotFound, ValidationProblem>> CreateReviewAsync(
+    private static async Task<Results<Ok<ReviewResponse>, NotFound, ValidationProblem, ProblemHttpResult>> CreateReviewAsync(
         int productId,
         CreateReviewRequest request,
         ClaimsPrincipal principal,
